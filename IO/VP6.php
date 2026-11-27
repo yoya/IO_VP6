@@ -26,13 +26,13 @@ class IO_VP6 {
         if ($frameType == 0) {  // key frame
             $sub_version = $bit->getUIBits(5);  // format
             if ($sub_version > 8) {
-                fprintf(stderr, "sub_version:$sub_version > 8.\n");
+                fprintf(STDERR, "sub_version:$sub_version > 8.\n");
                 return ;
             }
             $filter_header = $bit->getUIBits(2);  // profile
             $interlace = $bit->getUIBit();
             if ($interlace) {
-                fprintf(stderr, "interlace no support\n");
+                fprintf(STDERR, "interlace no support\n");
                 return ;
             }
             echo "sub_version:$sub_version filter_header:$filter_header interlace:$interlace\n";
