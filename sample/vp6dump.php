@@ -25,6 +25,8 @@ $opts = [];
 
 $vp6dataArr = [];
 
+echo "--- EA container\n";
+
 if (IO_VP6_EA::is_ea($vp6data)) {
     $ea = new IO_VP6_EA();
     $ea->parse($vp6data);
@@ -35,6 +37,8 @@ if (IO_VP6_EA::is_ea($vp6data)) {
 } else {
     $vp6dataArr []= $vp6data;
 }
+
+echo "--- VP6 code\n";
 
 foreach ($vp6dataArr as $idx => $vp6data) {
     echo "[$idx]\n";

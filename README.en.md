@@ -29,6 +29,8 @@ A file with a single VP6 frame:
 
 ```
 % php vendor/yoya/io_vp6/sample/vp6dump.php -f frame.vp6
+--- EA container
+--- VP6 code
 [0]
 frameType:0 quantizer:60 separated_coeff:0
 sub_version:8 filter_header:3 interlace:0
@@ -40,7 +42,11 @@ An EA VP6 container (starting with `MVhd` or `AVP6`) is split into chunks, its h
 
 ```
 % php vendor/yoya/io_vp6/sample/vp6dump.php -f ea.vp6
+--- EA container
+## name:MVhd len:24
 MVhd: width:32 height:24 numFrames:1 largest:0 rate=30/1
+## name:MV0K len:9
+--- VP6 code
 [0]
 frameType:0 quantizer:60 separated_coeff:0
 (omit)

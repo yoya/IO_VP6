@@ -41,10 +41,11 @@ class IO_VP6_EA {
     function dump() {
         foreach ($this->chunks as $chunk) {
             $name = $chunk["name"];
+            $dataLen = strlen($chunk["data"]);
+            echo "## name:$name len:$dataLen\n";
             switch ($name) {
             case "AVP6":
                 $this->has_alpha = true;
-                echo "AVP6 found\n";
                 break;
             case  "MVhd":
             case  "AVhd":
