@@ -82,5 +82,36 @@ check('interlace: exit status', 0, $status);
 check('interlace: message', "interlace no support\n", $stderr);
 check('interlace: returned', true, strpos($stdout, "returned\n") !== false);
 
+/*
+ * Composer install: IO_Bit from vendor/autoload.php, repo not on include_path
+ */
+$proj = sys_get_temp_dir().'/iovp6_'.getmypid();
+@mkdir($proj.'/vendor', 0777, true);
+$bitdir = dirname(dirname(stream_resolve_include_path('IO/Bit.php')));
+file_put_contents($proj.'/vendor/autoload.php', '<?php
+spl_autoload_register(function ($class) {
+    foreach ('.var_export(array($bitdir, $root), true).' as $dir) {
+        $file = $dir."/".str_replace("_", "/", $class).".php";
+        if (is_readable($file)) { require_once $file; return; }
+    }
+});
+');
+file_put_contents($proj.'/test.vp6', $basic);
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php', '-f', 'test.vp6'), '', '.', $proj);
+check('composer: sample exit status', 0, $status);
+check('composer: sample output', true, strpos($stdout, "range_decoder (code_word:0xabcdef)\n") !== false);
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.php"; $v = new IO_VP6(); $v->parse(file_get_contents("test.vp6"));'), '', '.', $proj);
+check('composer: autoload', true, strpos($stdout, "rows:2 cols:3 disp_rows:2 disp_cols:3\n") !== false);
+check('composer: autoload no warnings', '', $stderr);
+// EA container: IO_VP6_EA and IO_Bit both come from the autoloader
+$ea = "MVhd".pack('V', 8 + 24)."vp60".pack('v2V4', 4, 3, 1, 0, 1, 30)."MV0K".pack('V', 8 + strlen($basic)).$basic;
+file_put_contents($proj.'/test.vp6', $ea);
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.php"; $e = new IO_VP6_EA(); $e->parse(file_get_contents("test.vp6")); $f = $e->getFrames(); echo count($f), ":", strlen($f[0]["Data"]);'), '', '.', $proj);
+check('composer: EA autoload', '1:'.strlen($basic), $stdout);
+unlink($proj.'/test.vp6');
+unlink($proj.'/vendor/autoload.php');
+rmdir($proj.'/vendor');
+rmdir($proj);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

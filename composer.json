@@ -1,0 +1,21 @@
+{
+    "name": "yoya/io_vp6",
+    "type": "library",
+    "description": "VP6 video frame header and EA VP6 container parser library",
+    "keywords": ["vp6", "on2", "video", "flv"],
+    "homepage": "https://github.com/yoya/IO_VP6",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "yoya",
+            "email": "yoya@awm.jp"
+        }
+    ],
+    "require": {
+        "php": ">=5.6",
+        "yoya/io_bit": "^4.0"
+    },
+    "autoload": {
+        "psr-0": { "IO_VP6": "." }
+    }
+}
