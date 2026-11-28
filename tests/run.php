@@ -113,5 +113,163 @@ unlink($proj.'/vendor/autoload.php');
 rmdir($proj.'/vendor');
 rmdir($proj);
 
+function checkThrows($name, $func) {
+    global $failed, $passed;
+    try {
+        $func();
+    } catch (Exception $e) {
+        $passed++;
+        return $e;
+    }
+    $failed++;
+    echo "FAIL: $name (no exception)".PHP_EOL;
+    return null;
+}
+
+/*
+ * test data (tests/data/make.php): VP6 frames
+ */
+$datadir = $root.'/tests/data';
+foreach (array(
+    'key.vp6' => "frameType:0 quantizer:10 separated_coeff:0\n".
+                 "sub_version:8 filter_header:3 interlace:0\n".
+                 "rows:15 cols:20 disp_rows:15 disp_cols:20\n".
+                 "range_decoder (code_word:0x123456)\n",
+    'key_coeff.vp6' => "frameType:0 quantizer:63 separated_coeff:1\n".
+                 "sub_version:6 filter_header:3 interlace:0\n".
+                 "coeff_offset:14\n".
+                 "rows:1 cols:1 disp_rows:1 disp_cols:1\n".
+                 "range_decoder (code_word:0xffffff)\n",
+    'key_nofilter.vp6' => "frameType:0 quantizer:0 separated_coeff:0\n".
+                 "sub_version:0 filter_header:0 interlace:0\n".
+                 "coeff_offset:256\n".
+                 "rows:255 cols:255 disp_rows:2 disp_cols:1\n".
+                 "range_decoder (code_word:0x000001)\n",
+    'inter.vp6' => "frameType:1 quantizer:33 separated_coeff:1\n",
+    ) as $file => $expect) {
+    list($status, $stdout, $stderr) = parseVP6(file_get_contents("$datadir/$file"));
+    check("$file: exit status", 0, $status);
+    check("$file: no warnings", '', $stderr);
+    check("$file: header", $expect."returned\n", $stdout);
+}
+list($status, $stdout, $stderr) = parseVP6(file_get_contents("$datadir/key_zero.vp6"));
+check('key_zero.vp6: exit status', 0, $status);
+check('key_zero.vp6: message', "(rows:0 === 0) || (cols:20 === 0)\n", $stderr);
+check('key_zero.vp6: stops before the range decoder', "frameType:0 quantizer:10 separated_coeff:0\n".
+      "sub_version:8 filter_header:3 interlace:0\n".
+      "rows:0 cols:20 disp_rows:0 disp_cols:20\nreturned\n", $stdout);
+// truncated input: IO_Bit_Exception
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/VP6.php"; $v = new IO_VP6(); '.
+    'try { $v->parse(stream_get_contents(STDIN)); } catch (IO_Bit_Exception $e) { echo "IO_Bit_Exception\n"; }'),
+    file_get_contents("$datadir/key_trunc.vp6"));
+check('key_trunc.vp6: no warnings', '', $stderr);
+check('key_trunc.vp6: IO_Bit_Exception', true, substr($stdout, -strlen("IO_Bit_Exception\n")) === "IO_Bit_Exception\n");
+foreach (array('empty' => '', '1 byte key frame' => "\x14") as $name => $data) {
+    list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/VP6.php"; $v = new IO_VP6(); '.
+        'try { $v->parse(stream_get_contents(STDIN)); } catch (IO_Bit_Exception $e) { echo "IO_Bit_Exception\n"; }'), $data);
+    check("$name: no warnings", '', $stderr);
+    check("$name: IO_Bit_Exception", true, substr($stdout, -strlen("IO_Bit_Exception\n")) === "IO_Bit_Exception\n");
+}
+
+/*
+ * test data: EA VP6 containers
+ */
+require_once 'IO/VP6.php';
+require_once 'IO/VP6/EA.php';
+
+function parseEA($data) {
+    $ea = new IO_VP6_EA();
+    ob_start();
+    $ret = $ea->parse($data);
+    $out = ob_get_clean();
+    return array($ea, $ret, $out);
+}
+function dumpEA($ea) {
+    ob_start();
+    $ea->dump();
+    return ob_get_clean();
+}
+function chunkSummary($ea) {
+    $list = array();
+    foreach ($ea->chunks as $c) {
+        $list []= $c['name'].':'.strlen($c['data']);
+    }
+    return $list;
+}
+
+$data = file_get_contents("$datadir/ea.vp6");
+$key = file_get_contents("$datadir/key.vp6");
+check('ea.vp6: is_ea', true, IO_VP6_EA::is_ea($data));
+check('key.vp6: is_ea', false, IO_VP6_EA::is_ea($key));
+list($ea, $ret, $out) = parseEA($data);
+check('ea.vp6: parse returns true', true, $ret);
+check('ea.vp6: parse prints nothing', '', $out);
+check('ea.vp6: chunks', array('MVhd:24', 'MV0K:11', 'MVxx:7', 'MV0F:3', 'ZERO:0'), chunkSummary($ea));
+check('ea.vp6: MVhd data', "vp60".pack('v2V4', 320, 240, 2, 19, 1, 15), $ea->chunks[0]['data']);
+check('ea.vp6: unknown chunk data', "unknown", $ea->chunks[2]['data']);
+$frames = $ea->getFrames();
+check('ea.vp6: getFrames', array(array('Data' => $key), array('Data' => "\x94\xaa\xbb")), $frames);
+check('ea.vp6: dump', "## name:MVhd len:24\n".
+      "MVhd: width:320 height:240 numFrames:2 largest:19 rate=15/1\n".
+      "## name:MV0K len:11\n## name:MVxx len:7\n## name:MV0F len:3\n## name:ZERO len:0\n", dumpEA($ea));
+check('ea.vp6: has_alpha', false, $ea->has_alpha);
+
+$data = file_get_contents("$datadir/ea_alpha.vp6");
+check('ea_alpha.vp6: is_ea (AVP6)', true, IO_VP6_EA::is_ea($data));
+list($ea, $ret, $out) = parseEA($data);
+check('ea_alpha.vp6: chunks (trailing 3 bytes ignored)', array('AVP6:0', 'MVhd:24', 'AVhd:24', 'MV0K:9', 'AV0K:9'), chunkSummary($ea));
+check('ea_alpha.vp6: getFrames (MV0K only)', 1, count($ea->getFrames()));
+check('ea_alpha.vp6: dump', "## name:AVP6 len:0\n".
+      "## name:MVhd len:24\nMVhd: width:32 height:16 numFrames:1 largest:17 rate=25/2\n".
+      "## name:AVhd len:24\nAVhd: width:32 height:16 numFrames:1 largest:17 rate=25/2\n".
+      "## name:MV0K len:9\n## name:AV0K len:9\n", dumpEA($ea));
+check('ea_alpha.vp6: has_alpha after dump', true, $ea->has_alpha);
+
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea_toolong.vp6"));
+check('ea_toolong.vp6: parse returns true', true, $ret);
+check('ea_toolong.vp6: message', "Error: too long chunk size\nError: failed to parse chunk", $out);
+check('ea_toolong.vp6: chunks before the error', array('MVhd:24', 'MV0K:11'), chunkSummary($ea));
+check('ea_toolong.vp6: getFrames', array(array('Data' => $key)), $ea->getFrames());
+
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea_badcodec.vp6"));
+check('ea_badcodec.vp6: chunks', array('MVhd:24'), chunkSummary($ea));
+$e = checkThrows('ea_badcodec.vp6: dump throws', function () use ($ea) {
+    try {
+        dumpEA($ea);
+    } catch (Exception $e) {
+        ob_end_clean();
+        throw $e;
+    }
+});
+check('ea_badcodec.vp6: message', 'codec:vp61 != vp60', $e ? $e->getMessage() : null);
+
+list($ea, $ret, $out) = parseEA('');
+check('empty EA: no chunks', array(), $ea->chunks);
+check('empty EA: is_ea', false, IO_VP6_EA::is_ea(''));
+
+/*
+ * sample/vp6dump.php on the test data
+ */
+foreach (array('key.vp6' => "range_decoder (code_word:0x123456)\n",
+               'key_coeff.vp6' => "coeff_offset:14\n",
+               'inter.vp6' => "frameType:1 quantizer:33 separated_coeff:1\n",
+               'ea.vp6' => "[1]\nframeType:1 quantizer:10 separated_coeff:0\n",
+               'ea_alpha.vp6' => "AVhd: width:32 height:16",
+               'ea_toolong.vp6' => "[0]\nframeType:0 quantizer:10") as $file => $expect) {
+    list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php', '-f', "$datadir/$file"), '');
+    check("vp6dump $file: exit status", 0, $status);
+    check("vp6dump $file: no warnings", '', $stderr);
+    check("vp6dump $file: output", true, strpos($stdout, $expect) !== false);
+}
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php', '-f', '-'), file_get_contents("$datadir/ea.vp6"));
+check('vp6dump stdin: exit status', 0, $status);
+check('vp6dump stdin: output', true, strpos($stdout, "--- EA container\n## name:MVhd len:24\n") === 0);
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php', '-f', "$datadir/key_trunc.vp6"), '');
+check('vp6dump key_trunc.vp6: exit status', 1, $status);
+check('vp6dump key_trunc.vp6: error', true, strpos($stdout, "ERROR: vp6dump: ") !== false);
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php'), '');
+check('vp6dump without -f: exit status', 1, $status);
+check('vp6dump without -f: usage', true, strpos($stderr, "Usage: php vp6dump.php") === 0);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
