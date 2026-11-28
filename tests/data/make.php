@@ -30,9 +30,10 @@ function interframe($quantizer, $separated, $rest) {
 function chunk($name, $data) {
     return $name.pack('V', 8 + strlen($data)).$data;
 }
-// MVhd / AVhd: codec, width, height (UI16LE), numFrames, largestChunkSize, rateDenom, rateNumer (UI32LE)
-function vhd($name, $width, $height, $numFrames, $largest, $denom, $numer, $codec = "vp60") {
-    return chunk($name, $codec.pack('v2V4', $width, $height, $numFrames, $largest, $denom, $numer));
+// MVhd / AVhd: codec, width, height (UI16LE), numFrames, largestChunkSize, rate, scale (UI32LE)
+//   frame rate = rate / scale (ffmpeg reads them as time_base.den and time_base.num)
+function vhd($name, $width, $height, $numFrames, $largest, $rate, $scale, $codec = "vp60") {
+    return chunk($name, $codec.pack('v2V4', $width, $height, $numFrames, $largest, $rate, $scale));
 }
 
 $files = [];
@@ -53,7 +54,7 @@ $files['key_trunc.vp6'] = substr($key, 0, 2 + 4 + 2);
 // EA container: header, key frame, inter frame, an unknown chunk, an empty chunk
 $inter = interframe(10, 0, "\xaa\xbb");
 $files['ea.vp6'] =
-    vhd("MVhd", 320, 240, 2, 8 + strlen($key), 1, 15).
+    vhd("MVhd", 320, 240, 2, 8 + strlen($key), 15, 1).
     chunk("MV0K", $key).
     chunk("MVxx", "unknown").
     chunk("MV0F", $inter).
@@ -62,18 +63,18 @@ $files['ea.vp6'] =
 $alpha = keyframe(20, 0, 8, 3, 0, 0, [1, 2, 1, 2], "\xa1\xb2\xc3");
 $files['ea_alpha.vp6'] =
     chunk("AVP6", "").
-    vhd("MVhd", 32, 16, 1, 8 + strlen($alpha), 2, 25).
-    vhd("AVhd", 32, 16, 1, 8 + strlen($alpha), 2, 25).
+    vhd("MVhd", 32, 16, 1, 8 + strlen($alpha), 25, 2).
+    vhd("AVhd", 32, 16, 1, 8 + strlen($alpha), 25, 2).
     chunk("MV0K", $alpha).
     chunk("AV0K", $alpha).
     "\x01\x02\x03";  // 3 trailing bytes (shorter than a chunk header) are ignored
 // a chunk longer than the rest of the file: parse() stops there
 $files['ea_toolong.vp6'] =
-    vhd("MVhd", 16, 16, 1, 0, 1, 30).
+    vhd("MVhd", 16, 16, 1, 0, 30, 1).
     chunk("MV0K", $key).
     "MV0F".pack('V', 100)."\x00\x01";
 // codec other than vp60: dump() throws
-$files['ea_badcodec.vp6'] = vhd("MVhd", 16, 16, 1, 0, 1, 30, "vp61");
+$files['ea_badcodec.vp6'] = vhd("MVhd", 16, 16, 1, 0, 30, 1, "vp61");
 
 foreach ($files as $name => $data) {
     file_put_contents("$dir/$name", $data);

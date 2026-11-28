@@ -59,9 +59,10 @@ class IO_VP6_EA {
                 $height =  $dataBit->getUI16LE();
                 $numFrames =  $dataBit->getUI32LE();
                 $largestChunkSize=  $dataBit->getUI32LE();
-                $rateDenom = $dataBit->getUI32LE();
-                $rateNumer = $dataBit->getUI32LE();
-                echo "$name: width:$width height:$height numFrames:$numFrames largest:$largestChunkSize rate=$rateNumer/$rateDenom\n";
+                // frame rate = rate / scale (ffmpeg: time_base = scale / rate)
+                $rate = $dataBit->getUI32LE();
+                $scale = $dataBit->getUI32LE();
+                echo "$name: width:$width height:$height numFrames:$numFrames largest:$largestChunkSize rate=$rate/$scale\n";
                 break;
             }
         }

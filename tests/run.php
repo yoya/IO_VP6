@@ -104,7 +104,7 @@ list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.p
 check('composer: autoload', true, strpos($stdout, "rows:2 cols:3 disp_rows:2 disp_cols:3\n") !== false);
 check('composer: autoload no warnings', '', $stderr);
 // EA container: IO_VP6_EA and IO_Bit both come from the autoloader
-$ea = "MVhd".pack('V', 8 + 24)."vp60".pack('v2V4', 4, 3, 1, 0, 1, 30)."MV0K".pack('V', 8 + strlen($basic)).$basic;
+$ea = "MVhd".pack('V', 8 + 24)."vp60".pack('v2V4', 4, 3, 1, 0, 30, 1)."MV0K".pack('V', 8 + strlen($basic)).$basic;
 file_put_contents($proj.'/test.vp6', $ea);
 list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.php"; $e = new IO_VP6_EA(); $e->parse(file_get_contents("test.vp6")); $f = $e->getFrames(); echo count($f), ":", strlen($f[0]["Data"]);'), '', '.', $proj);
 check('composer: EA autoload', '1:'.strlen($basic), $stdout);
@@ -205,7 +205,7 @@ list($ea, $ret, $out) = parseEA($data);
 check('ea.vp6: parse returns true', true, $ret);
 check('ea.vp6: parse prints nothing', '', $out);
 check('ea.vp6: chunks', array('MVhd:24', 'MV0K:11', 'MVxx:7', 'MV0F:3', 'ZERO:0'), chunkSummary($ea));
-check('ea.vp6: MVhd data', "vp60".pack('v2V4', 320, 240, 2, 19, 1, 15), $ea->chunks[0]['data']);
+check('ea.vp6: MVhd data', "vp60".pack('v2V4', 320, 240, 2, 19, 15, 1), $ea->chunks[0]['data']);
 check('ea.vp6: unknown chunk data', "unknown", $ea->chunks[2]['data']);
 $frames = $ea->getFrames();
 check('ea.vp6: getFrames', array(array('Data' => $key), array('Data' => "\x94\xaa\xbb")), $frames);
