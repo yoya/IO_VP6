@@ -4,6 +4,7 @@ class IO_VP6_EA {
     var $eaData;
     var $has_alpha = false;
     var $chunks;
+    var $_chunkRanges = [];  // [offset, length] of each chunk (8-byte header + data)
     var $_trailing = "";     // bytes after the last chunk (shorter than a chunk header)
     var $_buildError = null; // why build() cannot reproduce the parsed input
     static function is_ea($eaData) {  // four cc check
@@ -18,15 +19,19 @@ class IO_VP6_EA {
         $bit = new IO_Bit();
         $bit->input($eaData);
         $chunks = [];
+        $this->_chunkRanges = [];
         $this->_trailing = "";
         $this->_buildError = null;
         while ($bit->hasNextData(8)) {
+            list($offset, $dummy) = $bit->getOffset();
             $chunk = $this->parseChunk($bit);
             if ($chunk === false) {
                 echo "Error: failed to parse chunk";
                 $this->_buildError = "parse stopped at chunk ".count($chunks).": too long chunk size";
                 break;
             }
+            list($nextOffset, $dummy) = $bit->getOffset();
+            $this->_chunkRanges []= [$offset, $nextOffset - $offset];
             $chunks []= $chunk;
         }
         if (is_null($this->_buildError)) {
@@ -67,8 +72,13 @@ class IO_VP6_EA {
         $writer->putData($this->_trailing);
         return $writer->output();
     }
-    function dump() {
-        foreach ($this->chunks as $chunk) {
+    function dump($opts = []) {
+        $hexdump = is_array($opts) && (! empty($opts['hexdump']));
+        if ($hexdump) {
+            $bitio = new IO_Bit();
+            $bitio->input($this->eaData);
+        }
+        foreach ($this->chunks as $idx => $chunk) {
             $name = $chunk["name"];
             $dataLen = strlen($chunk["data"]);
             echo "## name:$name len:$dataLen\n";
@@ -93,6 +103,10 @@ class IO_VP6_EA {
                 $scale = $dataBit->getUI32LE();
                 echo "$name: width:$width height:$height numFrames:$numFrames largest:$largestChunkSize rate=$rate/$scale\n";
                 break;
+            }
+            if ($hexdump && isset($this->_chunkRanges[$idx])) {
+                list($offset, $length) = $this->_chunkRanges[$idx];
+                $bitio->hexdump($offset, $length);
             }
         }
     }

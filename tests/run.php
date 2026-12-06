@@ -357,6 +357,41 @@ $ea->chunks = array(array('name' => 'MV0', 'data' => ''));
 checkThrows('EA chunk name not 4 bytes: build throws', function () use ($ea) { $ea->build(); });
 
 /*
+ * dump -h: hexdump of each EA chunk and of the frame header bytes parse() read
+ */
+$hexHeader = "             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n";
+$vp6 = parseVP6InProcess(file_get_contents("$datadir/key_coeff.vp6"));
+ob_start();
+$vp6->dump();
+check('dump without -h prints nothing', '', ob_get_clean());
+ob_start();
+$vp6->dump(array('hexdump' => true));
+check('dump -h: frame header', $hexHeader."0x00000000  7f 36 00 10 01 01 01 01  ff ff ff                  6         \n", ob_get_clean());
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea.vp6"));
+$plain = dumpEA($ea);
+ob_start();
+$ea->dump(file_get_contents("$datadir/ea.vp6"));  // the old sample passed the data: no hexdump
+check('EA dump(string) = dump()', $plain, ob_get_clean());
+ob_start();
+$ea->dump(array('hexdump' => true));
+$hex = ob_get_clean();
+check('EA dump -h: a hexdump per chunk', 5, substr_count($hex, $hexHeader));
+check('EA dump -h: MVhd chunk from its header', true,
+      strpos($hex, "rate=15/1\n".$hexHeader."0x00000000  4d 56 68 64 20 00 00 00  76 70 36 30 40 01 f0 00") !== false);
+function stripHexdump($out) {
+    return preg_replace('/^( {13}0  1  2 .*|0x[0-9a-f]{8} .*)\n/m', '', $out);
+}
+check('EA dump -h = dump + hexdump blocks', $plain, stripHexdump($hex));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php', '-h', '-f', "$datadir/ea.vp6"), '');
+check('vp6dump -h: exit status', 0, $status);
+check('vp6dump -h: no warnings', '', $stderr);
+check('vp6dump -h: 5 chunks + 2 frames', 7, substr_count($stdout, $hexHeader));
+check('vp6dump -h: frame header', true, strpos($stdout, "[1]\nframeType:1 quantizer:10 separated_coeff:0\n".$hexHeader."0x00000000  94 ") !== false);
+list($status, $stdout2, $stderr) = runPHP(array($root.'/sample/vp6dump.php', '-f', "$datadir/ea.vp6"), '');
+check('vp6dump without -h: no hexdump', 0, substr_count($stdout2, $hexHeader));
+check('vp6dump -h = vp6dump + hexdump blocks', $stdout2, stripHexdump($stdout));
+
+/*
  * sample/vp6rebuild.php
  */
 foreach (array('key.vp6', 'ea_alpha.vp6') as $file) {

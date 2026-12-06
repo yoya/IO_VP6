@@ -79,7 +79,11 @@ class IO_VP6 {
         }
     }
     function dump($opts = array()) {
-        ;
+        if (is_array($opts) && (! empty($opts['hexdump'])) && (! is_null($this->_headerBits))) {
+            $bit = new IO_Bit();
+            $bit->input($this->_vp6Data);
+            $bit->hexdump(0, (int) ceil($this->_headerBits / 8));
+        }
     }
     // writes the frame header values under the same conditions as parse() reads them,
     // then the rest of the frame as it was read
