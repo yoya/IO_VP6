@@ -356,5 +356,27 @@ $ea = new IO_VP6_EA();
 $ea->chunks = array(array('name' => 'MV0', 'data' => ''));
 checkThrows('EA chunk name not 4 bytes: build throws', function () use ($ea) { $ea->build(); });
 
+/*
+ * sample/vp6rebuild.php
+ */
+foreach (array('key.vp6', 'ea_alpha.vp6') as $file) {
+    list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6rebuild.php', '-f', "$datadir/$file"), '');
+    check("vp6rebuild $file: exit status", 0, $status);
+    check("vp6rebuild $file: output", bin2hex(file_get_contents("$datadir/$file")), bin2hex($stdout));
+    check("vp6rebuild $file: no STDERR", '', $stderr);
+}
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6rebuild.php', '-f', '-'), file_get_contents("$datadir/ea.vp6"));
+check('vp6rebuild stdin: output', bin2hex(file_get_contents("$datadir/ea.vp6")), bin2hex($stdout));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6rebuild.php', '-f', "$datadir/ea_toolong.vp6"), '');
+check('vp6rebuild ea_toolong.vp6: exit status', 1, $status);
+check('vp6rebuild ea_toolong.vp6: no output', '', $stdout);
+check('vp6rebuild ea_toolong.vp6: message', "build: parse stopped at chunk 2: too long chunk size\n", $stderr);
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6rebuild.php', '-f', "$datadir/key_trunc.vp6"), '');
+check('vp6rebuild key_trunc.vp6: exit status', 1, $status);
+check('vp6rebuild key_trunc.vp6: no output', '', $stdout);
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6rebuild.php'), '');
+check('vp6rebuild without -f: exit status', 1, $status);
+check('vp6rebuild without -f: usage', true, strpos($stdout, "Usage: php vp6rebuild.php") === 0);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
