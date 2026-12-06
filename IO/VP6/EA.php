@@ -4,6 +4,8 @@ class IO_VP6_EA {
     var $eaData;
     var $has_alpha = false;
     var $chunks;
+    var $_trailing = "";     // bytes after the last chunk (shorter than a chunk header)
+    var $_buildError = null; // why build() cannot reproduce the parsed input
     static function is_ea($eaData) {  // four cc check
         $fourcc = substr($eaData, 0, 4);
         if (($fourcc == "MVhd") || ($fourcc == "AVP6")) {
@@ -16,13 +18,20 @@ class IO_VP6_EA {
         $bit = new IO_Bit();
         $bit->input($eaData);
         $chunks = [];
+        $this->_trailing = "";
+        $this->_buildError = null;
         while ($bit->hasNextData(8)) {
             $chunk = $this->parseChunk($bit);
             if ($chunk === false) {
                 echo "Error: failed to parse chunk";
+                $this->_buildError = "parse stopped at chunk ".count($chunks).": too long chunk size";
                 break;
             }
             $chunks []= $chunk;
+        }
+        if (is_null($this->_buildError)) {
+            list($offset, $dummy) = $bit->getOffset();
+            $this->_trailing = (string) substr($eaData, $offset);
         }
         $this->chunks = $chunks;
         return true;
@@ -35,8 +44,28 @@ class IO_VP6_EA {
             echo "Error: too long chunk size\n";
             return false;
         }
+        if (($size < 8) && is_null($this->_buildError)) {
+            $this->_buildError = "chunk size:$size is less than the chunk header size 8";
+        }
         $data = $bit->getData($size - 8);
         return ["name" => $name, "data" => $data];
+    }
+    // chunk sizes are recomputed from the data, the bytes after the last chunk are kept
+    function build($opts = []) {
+        if (! is_null($this->_buildError)) {
+            throw new Exception("build: ".$this->_buildError);
+        }
+        $writer = new IO_Bit();
+        foreach ($this->chunks as $idx => $chunk) {
+            if (strlen($chunk["name"]) !== 4) {
+                throw new Exception("build: chunk $idx: name must be 4 bytes");
+            }
+            $writer->putData($chunk["name"]);
+            $writer->putUI32LE(8 + strlen($chunk["data"]));
+            $writer->putData($chunk["data"]);
+        }
+        $writer->putData($this->_trailing);
+        return $writer->output();
     }
     function dump() {
         foreach ($this->chunks as $chunk) {

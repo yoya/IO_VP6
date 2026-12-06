@@ -271,5 +271,90 @@ list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6dump.php'), '')
 check('vp6dump without -f: exit status', 1, $status);
 check('vp6dump without -f: usage', true, strpos($stderr, "Usage: php vp6dump.php") === 0);
 
+/*
+ * build(): round trip of every valid file
+ */
+function parseVP6InProcess($data) {
+    $vp6 = new IO_VP6();
+    ob_start();
+    try {
+        $vp6->parse($data);
+    } catch (Exception $e) {
+        ob_end_clean();
+        throw $e;
+    }
+    ob_end_clean();
+    return $vp6;
+}
+foreach (array('key.vp6', 'key_coeff.vp6', 'key_nofilter.vp6', 'inter.vp6') as $file) {
+    $data = file_get_contents("$datadir/$file");
+    check("build round trip $file", bin2hex($data), bin2hex(parseVP6InProcess($data)->build()));
+}
+// frames where parse() stops early (key_zero.vp6, sub_version > 8 in the middle of a byte, interlace):
+// checked in a child process because parse() writes to STDERR
+foreach (array('key_zero.vp6' => file_get_contents("$datadir/key_zero.vp6"),
+               'sub_version 9' => keyframe(60, 9, 3, 0, "\x02\x03\x02\x03\xab\xcd\xef"),
+               'sub_version 31, low bits set' => keyframe(60, 31, 3, 1, "\x99"),
+               'interlace' => keyframe(60, 8, 3, 1, "\x02\x03\x02\x03\xab\xcd\xef")) as $name => $data) {
+    list($status, $stdout, $stderr) = runPHP(array('-r', 'require "IO/VP6.php"; $v = new IO_VP6(); ob_start(); '.
+        '$v->parse(stream_get_contents(STDIN)); ob_end_clean(); echo bin2hex($v->build());'), $data);
+    check("build round trip $name", bin2hex($data), $stdout);
+}
+foreach (array('ea.vp6', 'ea_alpha.vp6', 'ea_badcodec.vp6') as $file) {
+    $data = file_get_contents("$datadir/$file");
+    list($ea, $ret, $out) = parseEA($data);
+    check("build round trip $file", bin2hex($data), bin2hex($ea->build()));
+}
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea_alpha.vp6"));
+check('ea_alpha.vp6: trailing bytes kept', "\x01\x02\x03", $ea->_trailing);
+
+/*
+ * build(): parsed values are written back, sizes are recomputed
+ */
+$vp6 = parseVP6InProcess(file_get_contents("$datadir/key.vp6"));
+check('key.vp6: parsed values', array(0, 10, 0, 8, 3, 0, null, 15, 20, 15, 20, 0x123456),
+      array($vp6->frameType, $vp6->quantizer, $vp6->separated_coeff, $vp6->sub_version, $vp6->filter_header,
+            $vp6->interlace, $vp6->coeff_offset, $vp6->rows, $vp6->cols, $vp6->disp_rows, $vp6->disp_cols, $vp6->code_word));
+$vp6->quantizer = 33;
+$vp6->separated_coeff = 1;  // coeff_offset is written from now
+$vp6->coeff_offset = 14;
+$vp6->rows = 16;
+$vp6->code_word = 0xabcdef;
+check('edit: key frame', bin2hex(keyframe(33, 8, 3, 0, "\x00\x10\x10\x14\x0f\x14\xab\xcd\xef\x78\x9a") | "\x01"),
+      bin2hex($vp6->build()));
+$vp6->coeff_offset = null;
+$e = checkThrows('edit: coeff_offset not set throws', function () use ($vp6) { $vp6->build(); });
+check('edit: coeff_offset not set message', 'build: coeff_offset is not set', $e ? $e->getMessage() : null);
+
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea.vp6"));
+$ea->chunks[1]['data'] = $vp6data = keyframe(10, 8, 3, 0, "\x0f\x14\x0f\x14\x12\x34\x56\x78\x9a\xbc\xde");
+$ea->chunks[2]['data'] = "";
+list($ea2, $ret, $out) = parseEA($ea->build());
+check('edit EA: chunks', array('MVhd:24', 'MV0K:13', 'MVxx:0', 'MV0F:3', 'ZERO:0'), chunkSummary($ea2));
+check('edit EA: chunk size', pack('V', 8 + 13), substr($ea->build(), 32 + 4, 4));
+check('edit EA: frame', $vp6data, $ea2->chunks[1]['data']);
+
+/*
+ * build(): throws what it cannot carry over
+ */
+checkThrows('key_trunc.vp6: build after a failed parse throws', function () use ($datadir) {
+    $vp6 = new IO_VP6();
+    ob_start();
+    try {
+        $vp6->parse(file_get_contents("$datadir/key_trunc.vp6"));
+    } catch (IO_Bit_Exception $e) {
+    }
+    ob_end_clean();
+    $vp6->build();
+});
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea_toolong.vp6"));
+$e = checkThrows('ea_toolong.vp6: build throws', function () use ($ea) { $ea->build(); });
+check('ea_toolong.vp6: build message', 'build: parse stopped at chunk 2: too long chunk size', $e ? $e->getMessage() : null);
+list($ea, $ret, $out) = parseEA("MV0K".pack('V', 4)."\x01\x02\x03\x04");
+checkThrows('EA chunk size < 8: build throws', function () use ($ea) { $ea->build(); });
+$ea = new IO_VP6_EA();
+$ea->chunks = array(array('name' => 'MV0', 'data' => ''));
+checkThrows('EA chunk name not 4 bytes: build throws', function () use ($ea) { $ea->build(); });
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
