@@ -413,5 +413,13 @@ list($status, $stdout, $stderr) = runPHP(array($root.'/sample/vp6rebuild.php'), 
 check('vp6rebuild without -f: exit status', 1, $status);
 check('vp6rebuild without -f: usage', true, strpos($stdout, "Usage: php vp6rebuild.php") === 0);
 
+list($ea, $ret, $out) = parseEA(file_get_contents("$datadir/ea_alpha.vp6"));
+check('alpha known before dump', true, $ea->has_alpha);
+check('alpha only', [['Data' => $ea->chunks[4]['data']]], $ea->getFrames(true));
+$ea->parse(file_get_contents("$datadir/ea.vp6"));
+check('no stale alpha', [false, []], [$ea->has_alpha, $ea->getFrames(true)]);
+list($ea, $ret, $out) = parseEA('MV0K'.pack('V', 4).'AV0F'.pack('V', 8));
+check('short header stops parsing', [], $ea->chunks);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -98,15 +98,13 @@ foreach ($ea->getFrames() as $frame) {
   - `dump()` prints the contents of `MVhd` and `AVhd` (width, height, number of frames, largest chunk size, frame rate). It throws an Exception when the codec is not `vp60`. With `-h` (`$opts['hexdump']`) it also prints the bytes of each chunk.
   - `build()` writes the chunks with their sizes recomputed from the data and the bytes after the last chunk as they are, and returns the bytes. Frame data is written as `data` of `chunks`.
     It throws when `parse()` stopped on a too long chunk or a chunk size was less than 8.
-  - `getFrames()` returns an array of the video frames (`MV0K`, `MV0F`), each with its contents in `Data`.
+  - `getFrames()` returns video frames (MV0K, MV0F). `getFrames(true)` returns alpha frames (AV0K, AV0F). Each frame contains a `Data` field. For chunk sizes below 8, `parse()` stops and `build()` throws.
   - `IO/VP6/EA.php` does not load IO_Bit by itself. Use the Composer autoloader, or load `IO/VP6.php` first.
 
 # Known limitations
 
 - There is no decoding with the range decoder (macroblocks, motion vectors, DCT coefficients) and no picture decoding.
 - For frames other than key frames, only the values of the first byte are printed.
-- Alpha channel frames of the EA container (`AV0K`, `AV0F`) are not returned by `getFrames()`.
-- In the EA container, chunks with a size smaller than 8 are not handled correctly.
 
 # Test
 
