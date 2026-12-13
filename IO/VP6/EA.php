@@ -16,6 +16,7 @@ class IO_VP6_EA {
     }
     function parse($eaData) {
         $this->eaData = $eaData;
+        $this->has_alpha = false;
         $bit = new IO_Bit();
         $bit->input($eaData);
         $chunks = [];
@@ -26,12 +27,18 @@ class IO_VP6_EA {
             list($offset, $dummy) = $bit->getOffset();
             $chunk = $this->parseChunk($bit);
             if ($chunk === false) {
+                if (! is_null($this->_buildError)) {
+                    break;
+                }
                 echo "Error: failed to parse chunk";
                 $this->_buildError = "parse stopped at chunk ".count($chunks).": too long chunk size";
                 break;
             }
             list($nextOffset, $dummy) = $bit->getOffset();
             $this->_chunkRanges []= [$offset, $nextOffset - $offset];
+            if ($chunk["name"] === "AVP6") {
+                $this->has_alpha = true;
+            }
             $chunks []= $chunk;
         }
         if (is_null($this->_buildError)) {
@@ -44,13 +51,14 @@ class IO_VP6_EA {
 
     function parseChunk($bit) {
         $name = $bit->getData(4);
-        $size = $bit->getUI32LE(4);
+        $size = $bit->getUI32LE();
+        if ($size < 8) {
+            $this->_buildError = "chunk size:$size is less than the chunk header size 8";
+            return false;
+        }
         if (! $bit->hasNextData($size - 8)) {
             echo "Error: too long chunk size\n";
             return false;
-        }
-        if (($size < 8) && is_null($this->_buildError)) {
-            $this->_buildError = "chunk size:$size is less than the chunk header size 8";
         }
         $data = $bit->getData($size - 8);
         return ["name" => $name, "data" => $data];
@@ -83,9 +91,6 @@ class IO_VP6_EA {
             $dataLen = strlen($chunk["data"]);
             echo "## name:$name len:$dataLen\n";
             switch ($name) {
-            case "AVP6":
-                $this->has_alpha = true;
-                break;
             case  "MVhd":
             case  "AVhd":
                 $dataBit = new IO_Bit();
@@ -110,17 +115,12 @@ class IO_VP6_EA {
             }
         }
     }
-    function getFrames() {
+    function getFrames($alpha = false) {
         $frames = [];
+        $types = $alpha ? ["AV0K", "AV0F"] : ["MV0K", "MV0F"];
         foreach ($this->chunks as $chunk) {
-            $name = $chunk["name"];
-            switch ($name) {
-                //case "AV0K":
-                //case "AV0F":
-            case "MV0K":
-            case "MV0F":
+            if (in_array($chunk["name"], $types, true)) {
                 $frames []= ["Data" => $chunk["data"]];
-                break;
             }
         }
         return $frames;
